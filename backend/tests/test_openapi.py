@@ -26,6 +26,17 @@ def test_every_operation_is_named_and_described() -> None:
         "read_version",
         "restore_version",
         "current_resume",
+        "todays_quest",
+        "ask",
+        "hint",
+        "list_puzzles",
+        "calendar",
+        "create_puzzle",
+        "update_puzzle",
+        "schedule",
+        "unschedule",
+        "state",
+        "stats",
     }
     for name, operation in operations().items():
         assert operation["summary"], name
@@ -44,6 +55,14 @@ def test_admin_routes_declare_the_session_cookie_and_401() -> None:
     }
     admin_only = {"check_session", "list_versions", "upload_version", "read_version"}
     admin_only.add("restore_version")
+    admin_only |= {
+        "calendar",
+        "list_puzzles",
+        "create_puzzle",
+        "update_puzzle",
+        "schedule",
+        "unschedule",
+    }
     for name, operation in operations().items():
         secured = operation.get("security") == [{"SessionCookie": []}]
         assert secured == (name in admin_only), name

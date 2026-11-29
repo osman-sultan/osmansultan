@@ -46,8 +46,14 @@ export default defineConfig({
   integrations: [
     react(),
     mdx({ syntaxHighlight: false }),
-    // /admin is for one person; keep it out of the sitemap.
-    sitemap({ filter: (page) => !new URL(page).pathname.startsWith("/admin") }),
+    // /admin is for one person, and SideQuest lives on its own subdomain;
+    // keep both out of this site's sitemap.
+    sitemap({
+      filter: (page) =>
+        !["/admin", "/sidequest"].some((path) =>
+          new URL(page).pathname.startsWith(path)
+        ),
+    }),
   ],
   markdown: {
     // Logbook code blocks. Both themes are emitted as CSS variables and
