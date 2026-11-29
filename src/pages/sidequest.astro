@@ -1,6 +1,7 @@
 ---
 import Layout from "@/layouts/game.astro"
 import { SideQuestGame } from "@/components/sidequest-game"
+import { SideQuestSkeleton } from "@/components/sidequest-skeleton"
 import { API_URL } from "@/lib/api"
 ---
 
@@ -11,6 +12,6 @@ import { API_URL } from "@/lib/api"
   image="https://sidequest.osmansultan.xyz/sidequest-og.jpg"
 >
   <SideQuestGame client:only="react" api={API_URL}>
-    <p slot="fallback" class="text-muted-foreground">…</p>
+    <SideQuestSkeleton slot="fallback" />
   </SideQuestGame>
 </Layout>
