@@ -1,5 +1,18 @@
 [
   {
+    "id": "sidequest",
+    "name": "sidequest",
+    "types": [
+      "ml/ai",
+      "web"
+    ],
+    "description": "A daily lateral thinking mystery. Ask yes or no questions to uncover clues, then solve it in your own words. Every question is judged by Jev, a decision model, on a FastAPI backend with Neon Postgres. Inspired by LatEval, a Tsinghua University paper on lateral thinking puzzles.",
+    "date": "fall 2026",
+    "group": "recent",
+    "image": "../assets/projects/sidequest.jpg",
+    "link": "https://sidequest.osmansultan.xyz"
+  },
+  {
     "id": "osmansultan-xyz",
     "name": "osmansultan.xyz",
     "types": [
