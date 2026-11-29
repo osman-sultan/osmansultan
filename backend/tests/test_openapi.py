@@ -27,6 +27,8 @@ def test_every_operation_is_named_and_described() -> None:
         "restore_version",
         "current_resume",
         "todays_quest",
+        "todays_game",
+        "feedback",
         "ask",
         "hint",
         "list_puzzles",

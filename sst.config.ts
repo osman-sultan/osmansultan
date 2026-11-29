@@ -282,6 +282,24 @@ export default $config({
     //   bunx sst secret set DatabaseUrl <url> --stage <stage>
     const jevApiKey = new sst.Secret("JevApiKey")
     const databaseUrl = new sst.Secret("DatabaseUrl")
+    // Where players' bug reports and feedback are emailed. A secret because
+    // this repository is public and an inbox address is not.
+    const feedbackEmail = new sst.Secret("FeedbackEmail")
+
+    // Reports are sent from the domain, which SES verifies through DNS, to
+    // that inbox, which SES verifies by emailing it a link to click once.
+    // Until the account leaves the SES sandbox it may only send to addresses
+    // verified this way, which is all this needs. Identities are
+    // account-wide, so only production creates them; a preview stage keeps
+    // reports in its database and emails nothing.
+    const mail = isProd
+      ? {
+          from: new sst.aws.Email("Mail", { sender: DOMAIN }),
+          to: new aws.sesv2.EmailIdentity("FeedbackInbox", {
+            emailIdentity: feedbackEmail.value,
+          }),
+        }
+      : null
     const sessionSecret = new random.RandomPassword("SessionSecret", {
       length: 64,
       special: false,
@@ -421,6 +439,15 @@ if (sqHost === "${GAME_DOMAIN}") {
           ],
           resources: [$interpolate`${resumeBucket.arn}/resume.pdf`],
         },
+        // Send a player's report, from the domain to the one inbox.
+        ...(mail
+          ? [
+              {
+                actions: ["ses:SendEmail"],
+                resources: [mail.from.nodes.identity.arn, mail.to.arn],
+              },
+            ]
+          : []),
       ],
       environment: {
         RESUME_BUCKET: resumeBucket.name,
@@ -435,6 +462,7 @@ if (sqHost === "${GAME_DOMAIN}") {
         GAME_URL: isProd ? `https://${GAME_DOMAIN}` : site.url,
         JEV_API_KEY: jevApiKey.value,
         DATABASE_URL: databaseUrl.value,
+        ...(mail ? { FEEDBACK_TO: feedbackEmail.value } : {}),
       },
       // CORS is the app's job (it knows the one allowed origin).
       url: { cors: false, router: { instance: apiRouter } },

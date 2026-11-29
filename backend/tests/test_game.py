@@ -327,6 +327,18 @@ def test_a_game_starts_with_every_objective_hidden(client: TestClient, games: Fa
     }
 
 
+def test_the_page_opens_on_one_request(
+    client: TestClient, games: FakeGames, host: FakeHost
+) -> None:
+    ask(client, "Was it loud?")
+
+    today = client.get("/game/today", headers=player(ME)).json()
+
+    assert today["quest"] == client.get("/game/quest").json()
+    assert today["game"] == state(client).json()
+    assert [turn["question"] for turn in today["game"]["turns"]] == ["Was it loud?"]
+
+
 # ---- asking -------------------------------------------------------------------
 
 

@@ -39,13 +39,15 @@ class Settings(BaseSettings):
     # host is a paid model; this bounds what a bad day can cost.
     game_daily_cap: int = 5000
 
-    # The game's host (game/host.py): Jev if its key is set, else Claude if
-    # that key is set. With neither, the game answers 503 and everything else
-    # works as usual.
+    # The game's host (game/host.py) is Jev. Without its key the game answers
+    # 503 and everything else works as usual.
     jev_api_key: SecretStr | None = None
     jev_model: str = "jev-latest"
-    anthropic_api_key: SecretStr | None = None
-    game_model: str = "claude-opus-5-5"
+
+    # Where players' reports are emailed (game/feedback.py), and from which
+    # address. Without a recipient they are only kept in the database.
+    feedback_to: SecretStr | None = None
+    feedback_from: str = "SideQuest <sidequest@osmansultan.xyz>"
 
     # Where games are kept (game/store.py): Neon Postgres, through its pooler.
     # Without it the game answers 503 and everything else works as usual. The

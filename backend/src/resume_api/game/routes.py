@@ -15,10 +15,19 @@ from time import monotonic
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 
 from resume_api.config import Settings, get_settings
+from resume_api.game.feedback import (
+    EVERYONE_DAILY,
+    PLAYER_DAILY,
+    Mailer,
+    Report,
+    Reports,
+    get_mailer,
+    get_reports,
+)
 from resume_api.game.host import Host, HostUnavailableError, Turn, Verdict, get_host
 from resume_api.game.library import Puzzles, get_puzzles
 from resume_api.game.puzzles import CLOCK, Puzzle
@@ -201,18 +210,40 @@ def _view(puzzle: Puzzle, player: UUID, game: Game, games: Games) -> GameView:
     )
 
 
-@router.get("/quest", summary="Today's quest")
-def todays_quest(puzzles: PuzzlesDep) -> QuestView:
-    """The story only. One quest a day, turning over at midnight in Toronto
-    for everyone."""
-    day = today()
-    puzzle = puzzles.on(day)
+def _quest(puzzle: Puzzle, day: date, puzzles: Puzzles) -> QuestView:
     return QuestView(
         id=puzzle.id,
         number=puzzles.number(day),
         story=puzzle.story,
         objectives=len(puzzle.key_points),
         next_at=datetime.combine(day + timedelta(days=1), time.min, CLOCK),
+    )
+
+
+@router.get("/quest", summary="Today's quest")
+def todays_quest(puzzles: PuzzlesDep) -> QuestView:
+    """The story only. One quest a day, turning over at midnight in Toronto
+    for everyone."""
+    day = today()
+    return _quest(puzzles.on(day), day, puzzles)
+
+
+class TodayView(BaseModel):
+    """Everything the page needs to open: the quest, and the player's game."""
+
+    quest: QuestView
+    game: GameView
+
+
+@router.get("/today", summary="Today's quest and the player's game on it", responses=_NO_STORE)
+def todays_game(player: Player, games: GamesDep, puzzles: PuzzlesDep) -> TodayView:
+    """What `/quest` and `/state` say, in one answer, so the page opens on
+    one request."""
+    day = today()
+    puzzle = puzzles.on(day)
+    return TodayView(
+        quest=_quest(puzzle, day, puzzles),
+        game=_view(puzzle, player, games.load(puzzle.id, player), games),
     )
 
 
@@ -357,3 +388,36 @@ def stats(
     puzzles: PuzzlesDep,
 ) -> Stats:
     return games.stats(_puzzle(puzzle_id, puzzles).id, None)
+
+
+@router.post(
+    "/feedback",
+    summary="Send a bug report or feedback",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={
+        429: {"model": Error, "description": "Too many reports today."},
+        503: {"model": Error, "description": "Reports are not being taken right now."},
+    },
+)
+def feedback(
+    body: Report,
+    player: Player,
+    reports: Annotated[Reports, Depends(get_reports)],
+    mailer: Annotated[Mailer, Depends(get_mailer)],
+    agent: Annotated[str, Header(alias="User-Agent", include_in_schema=False)] = "",
+) -> Response:
+    """Kept, then emailed to whoever runs the game. A player can send a few a
+    day."""
+    if body.website:
+        # Filled in by something that is not a person. Told nothing.
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+    started = datetime.combine(today(), time.min, CLOCK)
+    mine, everyones = reports.sent_since(started, player)
+    if mine >= PLAYER_DAILY or everyones >= EVERYONE_DAILY:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS, "That is a lot of reports for one day. Thank you."
+        )
+    report = body.model_copy(update={"message": body.message.strip()})
+    reports.keep(report, player, agent[:300])
+    mailer.send(report, player, agent[:300])
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

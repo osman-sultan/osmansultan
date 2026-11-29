@@ -86,3 +86,16 @@ begin
             foreign key (puzzle_id) references puzzles not valid;
     end if;
 end $$;
+
+-- What players report (feedback.py). Kept before it is emailed on.
+create table if not exists feedback (
+    id integer generated always as identity primary key,
+    created_at timestamptz not null default now(),
+    player_id uuid not null,
+    kind text not null check (kind in ('bug', 'feedback', 'idea')),
+    message text not null,
+    email text,
+    quest integer,
+    agent text not null default ''
+);
+create index if not exists feedback_recent on feedback (created_at);
