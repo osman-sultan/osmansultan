@@ -90,7 +90,7 @@ def require_trusted_origin(
     if request.method in _SAFE_METHODS:
         return
     origin = request.headers.get("origin")
-    if origin is not None and origin != settings.site_url:
+    if origin is not None and origin not in settings.origins:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Origin not allowed.")
 
 

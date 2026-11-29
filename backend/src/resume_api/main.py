@@ -15,11 +15,16 @@ from fastapi import (
     status,
 )
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from starlette.middleware.sessions import SessionMiddleware
 
 from resume_api import github
 from resume_api.auth import clear_session_cookie, require_admin, require_trusted_origin
 from resume_api.config import Settings, get_settings
+from resume_api.game import admin as game_admin
+from resume_api.game import routes as game
+from resume_api.game.db import StoreUnavailableError
+from resume_api.game.host import HostUnavailableError
 from resume_api.models import NOTE_MAX_LENGTH, Error, ResumeVersion
 from resume_api.storage import (
     CACHE_CONTROL,
@@ -54,6 +59,8 @@ TAGS = [
     {"name": "public", "description": "Open to anyone."},
     {"name": "auth", "description": "Signing in and out."},
     {"name": "resume", "description": "The resume's history. Admin only."},
+    {"name": "game", "description": "SideQuest, a daily lateral thinking puzzle."},
+    {"name": "game admin", "description": "The puzzles and the calendar. Admin only."},
 ]
 
 _ERRORS = {
@@ -224,10 +231,10 @@ def create_app() -> FastAPI:
     )
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[settings.site_url],
+        allow_origins=settings.origins,
         allow_credentials=True,
-        allow_methods=["GET", "POST"],
-        allow_headers=["Content-Type"],
+        allow_methods=["GET", "POST", "PUT", "DELETE"],
+        allow_headers=["Content-Type", "X-Player-Id"],
     )
     # Holds the sign-in state while the browser is away at GitHub (github.py).
     # Lax, not strict: the browser has to send it when GitHub redirects back.
@@ -256,6 +263,17 @@ def create_app() -> FastAPI:
     app.include_router(github.router)
     app.include_router(resume)
     app.include_router(public)
+    app.include_router(game.router)
+    app.include_router(game_admin.router)
+
+    @app.exception_handler(HostUnavailableError)
+    async def host_unavailable(request: Request, error: HostUnavailableError) -> JSONResponse:
+        return JSONResponse({"detail": "The host is not available right now."}, status_code=503)
+
+    @app.exception_handler(StoreUnavailableError)
+    async def store_unavailable(request: Request, error: StoreUnavailableError) -> JSONResponse:
+        return JSONResponse({"detail": "The game is not available right now."}, status_code=503)
+
     return app
 
 

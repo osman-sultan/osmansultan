@@ -27,6 +27,11 @@ os.environ.update(
 )
 os.environ.pop("AWS_PROFILE", None)
 
+# Tests must not read the developer's backend/.env (real keys, local flags).
+from resume_api.config import Settings  # noqa: E402
+
+Settings.model_config["env_file"] = None
+
 
 def pdf(body: str = "one") -> bytes:
     return f"%PDF-1.7\n{body}\n%%EOF".encode()

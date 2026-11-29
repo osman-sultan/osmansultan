@@ -33,6 +33,26 @@ class Settings(BaseSettings):
     # where the browser lands after signing in.
     site_url: str = "https://osmansultan.xyz"
 
+    # Where SideQuest is served. The other origin allowed to call this API.
+    game_url: str = "https://sidequest.osmansultan.xyz"
+    # The most questions the host will rule on in a day, across everyone. The
+    # host is a paid model; this bounds what a bad day can cost.
+    game_daily_cap: int = 5000
+
+    # The game's host (game/host.py): Jev if its key is set, else Claude if
+    # that key is set. With neither, the game answers 503 and everything else
+    # works as usual.
+    jev_api_key: SecretStr | None = None
+    jev_model: str = "jev-latest"
+    anthropic_api_key: SecretStr | None = None
+    game_model: str = "claude-opus-5-5"
+
+    # Where games are kept (game/store.py): Neon Postgres, through its pooler.
+    # Without it the game answers 503 and everything else works as usual. The
+    # unpooled one is for schema changes.
+    database_url: SecretStr | None = None
+    database_url_unpooled: SecretStr | None = None
+
     # Off only for local http development.
     cookie_secure: bool = True
     # Interactive docs at /docs. Off in production.
@@ -41,6 +61,11 @@ class Settings(BaseSettings):
     @property
     def admin_url(self) -> str:
         return f"{self.site_url}/admin"
+
+    @property
+    def origins(self) -> list[str]:
+        """The pages allowed to call this API from a browser."""
+        return [self.site_url, self.game_url]
 
     @property
     def github_callback_url(self) -> str:

@@ -71,6 +71,35 @@ COOKIE_SECURE=false
 DOCS=true
 ```
 
+## sidequest
+
+a daily lateral thinking puzzle at [sidequest.osmansultan.xyz](https://sidequest.osmansultan.xyz): a strange story, yes or no questions, clues that turn over on a mission board, one quest a day for everyone (the day turns over at midnight in toronto). it is `src/pages/sidequest.astro` on the front and `backend/src/resume_api/game/` behind it. the page is part of this site, served from its own subdomain by the edge function in `sst.config.ts`.
+
+- **the host** that rules on each question is typesafe's jev model. the api needs `JEV_API_KEY`.
+- **the data** is in neon postgres (project `osmansultan`, database `game`, branches `production` and `dev`): the puzzles, the calendar of which puzzle runs on which day, and every player's game. the api needs `DATABASE_URL`, the branch's pooled connection string.
+- **the server holds each game**: questions, hints and the solve are counted there, so a score cannot be sent in. players have no accounts, only a random id their browser keeps.
+- **running it** is on `/admin`, under the resume: every puzzle with how it has played, edit and retire, add your own, and the calendar of the days ahead.
+
+to work on it locally, add these to `backend/.env` and create the tables (safe to run again; it also loads the starting puzzles into an empty database):
+
+```sh
+JEV_API_KEY=...
+DATABASE_URL=...            # bunx neon env pull --file backend/.env
+DATABASE_URL_UNPOOLED=...   # (writes both)
+GAME_URL=http://localhost:4321
+
+uv run python -m resume_api.game.db
+```
+
+before the first deploy of a stage, set its two secrets (`--fallback` in place of `--stage` covers every preview stage):
+
+```sh
+bunx sst secret set JevApiKey <key> --stage production
+bunx sst secret set DatabaseUrl "$(bunx neon connection-string production --database-name game --pooled)" --stage production
+```
+
+`GAME_DAILY_CAP` (5000 by default) is the most questions the host will rule on in a day across everyone, which bounds what a bad day can cost.
+
 ## deploying
 
 pushing to `main` is the deploy. to deploy by hand:
@@ -84,13 +113,13 @@ bunx sst deploy --stage production
 
 ```
 src/pages/          one file per page
-src/components/     the title, the runner, the resume viewer, the admin page, shadcn/ui
+src/components/     the title, the runner, the resume viewer, sidequest, the admin page, shadcn/ui
 src/lib/sands.ts    the title's sand shader
 src/lib/runner.ts   the runner game
 src/data/           projects.json (content collection)
 src/content/logbook/ one markdown file per logbook post
 src/assets/         fonts, project images, game art
-backend/            the resume api: fastapi app, tests, and the pdf the bucket is seeded with
+backend/            the api: the resume's history and sidequest; fastapi app and tests
 resume/resume.tex   latex source of an older resume
 scripts/            game art slicer, portrait frame builder, headless game check
 ```

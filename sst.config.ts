@@ -13,6 +13,9 @@ const DOMAIN = "osmansultan.xyz"
 // The resume API (backend/) gets its own subdomain and its own CloudFront
 // distribution, so the site and the API deploy and fail independently.
 const API_DOMAIN = `api.${DOMAIN}`
+// SideQuest, the daily puzzle game (src/pages/sidequest.astro), is a page of
+// the site that is served from its own subdomain.
+const GAME_DOMAIN = `sidequest.${DOMAIN}`
 // The one GitHub account allowed into /admin: github.com/osman-sultan. The
 // numeric id, because a login can be renamed and then taken by someone else.
 const ADMIN_GITHUB_ID = "91383999"
@@ -38,6 +41,11 @@ const NO_DEPLOY_PATHS = [
   "scripts/",
   "resume/",
   "lighthouserc.json",
+  // Tooling for the Neon database and for coding agents.
+  "neon.ts",
+  "skills-lock.json",
+  ".agents/",
+  ".claude/",
 ]
 // Site first: Api is the component that also waits for the site's URL.
 const TARGETS = { site: "Site", api: "Api" }
@@ -267,6 +275,13 @@ export default $config({
     const githubClientSecret = new sst.Secret("GithubClientSecret")
     // Signs the session cookie. Generated once per stage and kept in the
     // app's state; nobody has to know it.
+    // SideQuest's host (the model that rules on each question) and its
+    // database (Neon Postgres: the pooled connection string of the
+    // production branch).
+    //   bunx sst secret set JevApiKey <key> --stage <stage>
+    //   bunx sst secret set DatabaseUrl <url> --stage <stage>
+    const jevApiKey = new sst.Secret("JevApiKey")
+    const databaseUrl = new sst.Secret("DatabaseUrl")
     const sessionSecret = new random.RandomPassword("SessionSecret", {
       length: 64,
       special: false,
@@ -335,15 +350,32 @@ export default $config({
       environment: { PUBLIC_API_URL: apiUrl },
       edge: {
         viewerRequest: {
-          // The resume used to be a file on this domain; keep old links alive.
-          injection: $interpolate`if (event.request.uri === "/resume.pdf") return { statusCode: 302, statusDescription: "Found", headers: { location: { value: "${apiUrl}/resume.pdf" } } };`,
+          // Two things, before anything else looks at the request:
+          // - The resume used to be a file on this domain; keep old links alive.
+          // - SideQuest has its own subdomain. There, the root is the game's
+          //   page (everything else, the scripts and fonts it loads, is served
+          //   as it is). On the main domain the game's path sends people to
+          //   the subdomain, so it has one address.
+          injection: $interpolate`
+if (event.request.uri === "/resume.pdf") return { statusCode: 302, statusDescription: "Found", headers: { location: { value: "${apiUrl}/resume.pdf" } } };
+var sqHost = event.request.headers.host ? event.request.headers.host.value : "";
+if (sqHost === "${GAME_DOMAIN}") {
+  if (event.request.uri === "/" || event.request.uri === "/sidequest" || event.request.uri === "/sidequest/") event.request.uri = "/sidequest";
+} else if (sqHost === "${DOMAIN}" && (event.request.uri === "/sidequest" || event.request.uri === "/sidequest/")) {
+  return { statusCode: 301, statusDescription: "Moved Permanently", headers: { location: { value: "https://${GAME_DOMAIN}/" } } };
+}`,
         },
       },
       // osmansultan.xyz is registered in Route 53 on the personal account, so
       // SST creates the certificate and DNS records itself. Preview stages stay
       // on their CloudFront URLs.
       domain: isProd
-        ? { name: DOMAIN, redirects: [`www.${DOMAIN}`] }
+        ? {
+            name: DOMAIN,
+            redirects: [`www.${DOMAIN}`],
+            // SideQuest: same site, its own address (see the edge function).
+            aliases: [GAME_DOMAIN],
+          }
         : undefined,
       transform: {
         cdn: {
@@ -398,6 +430,11 @@ export default $config({
         SESSION_SECRET: sessionSecret.result,
         API_URL: apiUrl,
         SITE_URL: site.url,
+        // Where the game is played from: its subdomain in production, the
+        // site's own address (at /sidequest) in a preview stage.
+        GAME_URL: isProd ? `https://${GAME_DOMAIN}` : site.url,
+        JEV_API_KEY: jevApiKey.value,
+        DATABASE_URL: databaseUrl.value,
       },
       // CORS is the app's job (it knows the one allowed origin).
       url: { cors: false, router: { instance: apiRouter } },

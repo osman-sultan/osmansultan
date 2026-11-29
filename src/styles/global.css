@@ -96,6 +96,10 @@
 @theme inline {
     --font-serif: 'Merriweather Variable', serif;
     --font-heading: 'Outfit Variable', sans-serif;
+    /* SideQuest's reading face; its files load only on that page (game.astro). */
+    --font-quest: 'Newsreader Variable', 'Merriweather Variable', serif;
+    /* Handwriting, for the notes on SideQuest's board. */
+    --font-hand: 'SideQuest Hand', cursive;
     /* Defined by <Font cssVariable="--font-prince-of-persia" /> on pages that load it. */
     --font-persia: var(--font-prince-of-persia);
     --color-sidebar-ring: var(--sidebar-ring);

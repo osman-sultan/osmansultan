@@ -5,15 +5,18 @@ description = "Admin API for osmansultan.xyz: upload the resume PDF and keep its
 # Matches the Lambda runtime in sst.config.ts.
 requires-python = ">=3.14"
 dependencies = [
+    "anthropic>=2.14.0",
     "authlib>=1.9.10",
     "boto3>=1.44.12",
     "fastapi>=0.165.0",
     "httpx2>=2.16.2",
     "itsdangerous>=2.2.0",
     "mangum>=0.22.0",
+    "psycopg[binary]>=3.3.9",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.3",
     "python-multipart>=0.0.34",
+    "tzdata>=2026.6",
 ]
 
 [build-system]

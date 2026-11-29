@@ -1,0 +1,179 @@
+---
+// A page that stands on its own: the site's look (tokens, fonts, grain,
+// theme) without the site's navigation. SideQuest is served from its own
+// subdomain, so it is not a section of the personal site.
+import "@/styles/global.css"
+// The game's reading face, with its optical sizes.
+import "@fontsource-variable/newsreader/opsz.css"
+// Handwriting for the notes and the notepad: Gloria Hallelujah. Its face is
+// declared below, by hand, so it can be scaled: it is drawn much larger than
+// most fonts at the same size.
+import handUrl from "@fontsource/gloria-hallelujah/files/gloria-hallelujah-latin-400-normal.woff2?url"
+
+import merriweatherUrl from "@fontsource-variable/merriweather/files/merriweather-latin-wght-normal.woff2?url"
+import outfitUrl from "@fontsource-variable/outfit/files/outfit-latin-wght-normal.woff2?url"
+import ThemeScript from "@/components/theme-script.astro"
+import PostHog from "@/components/posthog.astro"
+import { AnimatedThemeToggler } from "@/components/ui/animated-theme-toggler"
+import { buttonVariants } from "@/components/ui/button"
+import { NoiseTexture } from "@/components/ui/noise-texture"
+import { Mist } from "@/components/sidequest-mist"
+
+interface Props {
+  title: string
+  description: string
+  /** Where the page lives in production. */
+  url: string
+}
+
+const { title, description, url } = Astro.props
+const ogImageUrl = new URL("/og.png", Astro.site)
+---
+
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="generator" content={Astro.generator} />
+    <link
+      rel="preload"
+      href={merriweatherUrl}
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link
+      rel="preload"
+      href={outfitUrl}
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="preconnect" href="https://us.i.posthog.com" />
+    <link rel="preconnect" href="https://us-assets.i.posthog.com" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta
+      name="theme-color"
+      media="(prefers-color-scheme: light)"
+      content="#c7e3f1"
+    />
+    <meta
+      name="theme-color"
+      media="(prefers-color-scheme: dark)"
+      content="#060e16"
+    />
+    <link rel="canonical" href={url} />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={title} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={url} />
+    <meta property="og:image" content={ogImageUrl} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={ogImageUrl} />
+    <link
+      rel="preload"
+      href={handUrl}
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <style
+      is:inline
+      set:html={`@font-face{font-family:"SideQuest Hand";src:url(${handUrl}) format("woff2");font-weight:400;font-style:normal;font-display:swap;size-adjust:70%}`}
+    ></style>
+    <ThemeScript />
+    <PostHog />
+  </head>
+  <body class="antialiased">
+    <div class="pointer-events-none fixed inset-0 -z-10" aria-hidden="true">
+      <NoiseTexture
+        frequency={0.75}
+        octaves={4}
+        slope={0.3}
+        noiseOpacity={0.6}
+        className="opacity-45 dark:opacity-65"
+      />
+    </div>
+    <Mist client:idle />
+    <div
+      class="mx-auto flex min-h-svh w-full max-w-5xl flex-col gap-y-8 px-3 py-5 sm:px-6 md:gap-y-10 md:py-14"
+    >
+      <main class="min-w-0 flex-1 font-heading text-sm leading-normal">
+        <slot />
+      </main>
+      <footer
+        class="flex items-center justify-between font-heading text-xs text-muted-foreground max-md:pb-44"
+      >
+        <a
+          href="https://osmansultan.xyz"
+          class="rounded-sm transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-link"
+        >
+          By Osman Sultan
+        </a>
+        <AnimatedThemeToggler
+          client:load
+          className={buttonVariants({ variant: "ghost", size: "icon" })}
+          title="Toggle theme (d)"
+          data-theme-toggle
+        />
+      </footer>
+    </div>
+  </body>
+</html>
+
+<style is:global>
+  /* SideQuest's own tokens on top of the site's. Everything that moves is
+     done with the motion library, in the components. */
+  :root {
+    --sq-mist: oklch(1 0 0 / 40%);
+  }
+  .dark {
+    --sq-mist: color-mix(in oklch, var(--link) 14%, transparent);
+  }
+
+  /* Paper. Inside it the site's own colours are swapped for ink on paper,
+     so everything laid on it reads as written or printed there, in either
+     theme. */
+  .sq-paper {
+    --background: #f6f1e4;
+    --foreground: #22262e;
+    --card: #f6f1e4;
+    --muted-foreground: #5b616b;
+    --link: #b3261e;
+    background-color: #f6f1e4;
+    color: #22262e;
+  }
+  /* A ruled pad: a blue rule every line, and the red margin down the left. */
+  .sq-ruled {
+    background-image:
+      linear-gradient(
+        90deg,
+        transparent 2rem,
+        #e3a3a3 2rem,
+        #e3a3a3 calc(2rem + 1.5px),
+        transparent calc(2rem + 1.5px)
+      ),
+      repeating-linear-gradient(
+        transparent 0,
+        transparent calc(1.75rem - 1px),
+        #c5d3e6 calc(1.75rem - 1px),
+        #c5d3e6 1.75rem
+      );
+    /* The rules are lifted from the foot of each line to just under the
+       writing, so words sit on them as they would on paper. */
+    background-position:
+      0 0,
+      0 -0.4rem;
+  }
+  .sq-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(34 38 46 / 0.25) transparent;
+  }
+</style>

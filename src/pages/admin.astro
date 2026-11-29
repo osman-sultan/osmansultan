@@ -1,5 +1,6 @@
 ---
 import Layout from "@/layouts/main.astro"
+import { QuestAdmin } from "@/components/quest-admin"
 import { ResumeAdmin } from "@/components/resume-admin"
 import { API_URL } from "@/lib/api"
 
@@ -14,5 +15,7 @@ import { API_URL } from "@/lib/api"
     <ResumeAdmin client:only="react" api={API_URL}>
       <p slot="fallback" class="text-muted-foreground">checking…</p>
     </ResumeAdmin>
+    <!-- SideQuest's puzzles and calendar. Empty until signed in above. -->
+    <QuestAdmin client:only="react" api={API_URL} />
   </section>
 </Layout>
