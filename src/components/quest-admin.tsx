@@ -213,6 +213,22 @@ export function QuestAdmin({ api }: { api: string }) {
   // The first day ahead that has nothing fixed for it yet.
   const nextFree = ahead.find((slot) => slot.day > now && !slot.scheduled)?.day
 
+  // Move a puzzle one day earlier or later: the two days trade puzzles, and
+  // both become fixed.
+  const trade = (from: Upcoming, to: Upcoming) =>
+    run(async () => {
+      if (from.puzzle_id === null || to.puzzle_id === null)
+        throw new Error("there is no puzzle on one of those days.")
+      const put = (on: string, id: number) =>
+        request(api, `/schedule/${on}`, {
+          method: "PUT",
+          body: JSON.stringify({ puzzle_id: id }),
+        })
+      await put(to.day, from.puzzle_id)
+      await put(from.day, to.puzzle_id)
+      return `puzzle ${from.puzzle_id} now runs on ${to.day}, and puzzle ${to.puzzle_id} on ${from.day}.`
+    })
+
   const unschedule = (date: string) =>
     run(async () => {
       await request(api, `/schedule/${date}`, { method: "DELETE" })
@@ -384,14 +400,37 @@ export function QuestAdmin({ api }: { api: string }) {
 
       <div className="flex flex-col gap-2">
         <p className="font-mono text-xs text-muted-foreground">
-          coming up · a day marked auto takes the puzzle that has waited longest
+          coming up · use the arrows to change the order · a day marked auto
+          takes the puzzle that has waited longest
         </p>
         <ol className="flex flex-col divide-y divide-foreground/15 border-y border-foreground/15">
-          {ahead.map((slot) => (
+          {ahead.map((slot, index) => (
             <li
               key={slot.day}
               className="flex items-baseline gap-3 py-1.5 font-mono text-xs"
             >
+              {/* Earlier and later. Today's can move only until someone
+                  has played it; the API says so if it is too late. */}
+              <span className="flex shrink-0 gap-1">
+                {(
+                  [
+                    ["earlier", "↑", ahead[index - 1]],
+                    ["later", "↓", ahead[index + 1]],
+                  ] as const
+                ).map(([direction, arrow, other]) => (
+                  <button
+                    key={direction}
+                    type="button"
+                    disabled={busy || !other || slot.puzzle_id === null}
+                    onClick={() => other && trade(slot, other)}
+                    aria-label={`Move ${direction}`}
+                    title={`Move a day ${direction}`}
+                    className="flex size-6 items-center justify-center rounded-sm border border-foreground/25 text-sm hover:border-foreground/60 disabled:opacity-25"
+                  >
+                    {arrow}
+                  </button>
+                ))}
+              </span>
               <span className="w-24 shrink-0 text-muted-foreground">
                 {slot.day === now
                   ? "today"

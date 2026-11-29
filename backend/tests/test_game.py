@@ -828,7 +828,7 @@ def test_a_puzzle_has_to_be_whole(admin: TestClient, library: FakePuzzles, chang
 
 
 def test_a_scheduled_puzzle_is_the_quest_that_day(
-    admin: TestClient, library: FakePuzzles, monkeypatch: pytest.MonkeyPatch
+    admin: TestClient, library: FakePuzzles, games: FakeGames, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     chosen = PUZZLES[7]
     scheduled = admin.put(f"/game/admin/schedule/{TOMORROW}", json={"puzzle_id": chosen.id})
@@ -842,18 +842,40 @@ def test_a_scheduled_puzzle_is_the_quest_that_day(
     assert quest["number"] == 1
 
 
-def test_only_days_to_come_can_be_scheduled(admin: TestClient, library: FakePuzzles) -> None:
-    for day in (TODAY, TODAY - timedelta(days=1)):
-        fixed = admin.put(f"/game/admin/schedule/{day}", json={"puzzle_id": 3})
-        assert fixed.status_code == 409
-        assert admin.delete(f"/game/admin/schedule/{day}").status_code == 409
-    assert library.days == {}
+def test_a_day_that_has_passed_cannot_be_rescheduled(
+    admin: TestClient, library: FakePuzzles, games: FakeGames
+) -> None:
+    yesterday = TODAY - timedelta(days=1)
 
+    fixed = admin.put(f"/game/admin/schedule/{yesterday}", json={"puzzle_id": 3})
+
+    assert fixed.status_code == 409
+    assert admin.delete(f"/game/admin/schedule/{yesterday}").status_code == 409
+    assert library.days == {}
     unknown = admin.put(f"/game/admin/schedule/{TOMORROW}", json={"puzzle_id": 99999})
     assert unknown.status_code == 404
 
 
-def test_a_schedule_can_be_cleared(admin: TestClient, library: FakePuzzles) -> None:
+def test_todays_puzzle_can_change_until_someone_plays_it(
+    admin: TestClient, library: FakePuzzles, games: FakeGames, host: FakeHost
+) -> None:
+    chosen = PUZZLES[5]
+    assert (
+        admin.put(f"/game/admin/schedule/{TODAY}", json={"puzzle_id": chosen.id}).status_code == 204
+    )
+    assert admin.get("/game/quest").json()["id"] == chosen.id
+
+    ask(admin, "Was it loud?", puzzle_id=chosen.id)
+
+    locked = admin.put(f"/game/admin/schedule/{TODAY}", json={"puzzle_id": PUZZLES[9].id})
+    assert locked.status_code == 409
+    assert locked.json() == {"detail": "People are playing today's quest; its puzzle is fixed."}
+    assert library.days[TODAY] == chosen.id
+
+
+def test_a_schedule_can_be_cleared(
+    admin: TestClient, library: FakePuzzles, games: FakeGames
+) -> None:
     admin.put(f"/game/admin/schedule/{TOMORROW}", json={"puzzle_id": 3})
 
     assert admin.delete(f"/game/admin/schedule/{TOMORROW}").status_code == 204
@@ -870,7 +892,9 @@ def test_an_edit_reaches_the_players(
     assert len(state(admin).json()["objectives"]) == len(DRAFT["clues"])
 
 
-def test_the_admin_sees_the_days_ahead(admin: TestClient, library: FakePuzzles) -> None:
+def test_the_admin_sees_the_days_ahead(
+    admin: TestClient, library: FakePuzzles, games: FakeGames
+) -> None:
     admin.get("/game/quest")
     admin.put(f"/game/admin/schedule/{TOMORROW}", json={"puzzle_id": PUZZLES[7].id})
 
