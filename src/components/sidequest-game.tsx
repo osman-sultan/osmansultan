@@ -7,7 +7,9 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
+import { Feedback } from "@/components/sidequest-feedback"
 import { HowToPlay } from "@/components/sidequest-help"
+import { SideQuestSkeleton } from "@/components/sidequest-skeleton"
 import { helpSeen } from "@/lib/sidequest-help"
 import { track } from "@/lib/sidequest-track"
 import boardImage from "@/assets/sidequest/board.jpg"
@@ -132,6 +134,8 @@ async function api<T>(base: string, path: string, body?: unknown): Promise<T> {
     const detail = typeof data?.detail === "string" ? data.detail : null
     throw new Error(detail ?? `The host answered ${response.status}.`)
   }
+  // A 204 has nothing to read.
+  if (response.status === 204) return undefined as T
   return (await response.json()) as T
 }
 
@@ -141,11 +145,8 @@ type Move = "ask" | "hint"
 // Today's quest and where this player stands on it. The server keeps the game.
 type Loaded = { quest: Quest; game: Game }
 
-async function load(base: string): Promise<Loaded> {
-  const quest = await api<Quest>(base, "/game/quest")
-  const game = await api<Game>(base, `/game/state?puzzle_id=${quest.id}`)
-  return { quest, game }
-}
+// One request: the quest and the player's game on it come together.
+const load = (base: string) => api<Loaded>(base, "/game/today")
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
 
@@ -215,10 +216,12 @@ export function SideQuestGame({ api: base }: { api: string }) {
   const latest = shown.at(0) ?? null
 
   if (!loaded) {
-    return (
-      <p className={error ? "text-destructive" : "text-muted-foreground"}>
-        {error ?? "…"}
+    return error ? (
+      <p role="alert" className="text-destructive">
+        {error}
       </p>
+    ) : (
+      <SideQuestSkeleton />
     )
   }
 
@@ -590,6 +593,15 @@ export function SideQuestGame({ api: base }: { api: string }) {
             </div>
           </section>
         </div>
+        <p className="max-md:text-center">
+          <Feedback
+            quest={quest.number}
+            onSend={(body) => {
+              track("feedback_sent", { quest: quest.number, kind: body.kind })
+              return api<void>(base, "/game/feedback", body)
+            }}
+          />
+        </p>
       </div>
     </MotionConfig>
   )

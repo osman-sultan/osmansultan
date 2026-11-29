@@ -15,11 +15,19 @@ declare module "sst" {
       "type": "sst.aws.Router"
       "url": string
     }
+    "DatabaseUrl": {
+      "type": "sst.sst.Secret"
+      "value": string
+    }
     "GithubClientId": {
       "type": "sst.sst.Secret"
       "value": string
     }
     "GithubClientSecret": {
+      "type": "sst.sst.Secret"
+      "value": string
+    }
+    "JevApiKey": {
       "type": "sst.sst.Secret"
       "value": string
     }
