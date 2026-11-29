@@ -99,7 +99,7 @@ const ogImageUrl = image ?? new URL("/og.png", Astro.site)
       set:html={`@font-face{font-family:"SideQuest Hand";src:url(${handUrl}) format("woff2");font-weight:400;font-style:normal;font-display:swap;size-adjust:70%}`}
     ></style>
     <ThemeScript />
-    <PostHog />
+    <PostHog replay />
   </head>
   <body class="antialiased">
     <div class="pointer-events-none fixed inset-0 -z-10" aria-hidden="true">
