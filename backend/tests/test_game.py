@@ -323,6 +323,7 @@ def test_a_game_starts_with_every_objective_hidden(client: TestClient, games: Fa
         "explanation": None,
         "stats": None,
         "player": {"cleared": 0, "xp": 0, "level": 1, "streak": 0},
+        "close": False,
     }
 
 
@@ -1018,19 +1019,17 @@ def test_the_game_may_be_called_from_its_own_address(
 
 
 @pytest.mark.parametrize(
-    ("sure", "clues", "solved"),
+    ("sure", "solved", "close"),
     [
-        # Sure enough on its own.
-        (0.71, 0, True),
-        # Not sure, and not much of the story stated.
-        (0.64, 2, False),
-        # Not quite sure, but all but one clue stated: that is the story.
-        (0.55, 3, True),
-        (0.45, 4, False),
+        (0.9, True, False),
+        (0.6, True, False),
+        (0.59, False, True),
+        (0.4, False, True),
+        (0.39, False, False),
     ],
 )
-def test_jev_calls_it_solved_when_sure_or_when_most_of_it_is_stated(
-    sure: float, clues: int, solved: bool
+def test_jev_calls_it_solved_when_sure_and_close_when_nearly(
+    sure: float, solved: bool, close: bool
 ) -> None:
     import httpx2
 
@@ -1041,16 +1040,28 @@ def test_jev_calls_it_solved_when_sure_or_when_most_of_it_is_stated(
             "verdict": {"choice": "irrelevant"},
             "closeness": {"score": 4.0},
             "solved": {"noul": sure},
-        } | {
-            f"point_{index}": {"noul": 0.9 if index < clues else 0.1}
-            for index in range(len(PUZZLE.key_points))
-        }
+        } | {f"point_{index}": {"noul": 0.9} for index in range(len(PUZZLE.key_points))}
         return httpx2.Response(200, json={"answers": answers})
 
     host = JevHost(httpx2.Client(transport=httpx2.MockTransport(jev)), "jev-test")
 
-    assert len(PUZZLE.key_points) == 4
-    assert host.rule(PUZZLE, [], "What happened.").solved is solved
+    ruling = host.rule(PUZZLE, [], "What happened.")
+
+    assert (ruling.solved, ruling.close) == (solved, close)
+
+
+def test_a_go_that_comes_close_is_told_so_once(
+    client: TestClient, host: FakeHost, games: FakeGames
+) -> None:
+    host.ruling = Ruling(verdict="yes", closeness=3, solved=False, close=True)
+    near = ask(client, "He was ill?")
+    host.ruling = NO
+    far = ask(client, "Was it raining?")
+
+    assert near.json()["close"] is True
+    assert near.json()["solved"] is False
+    assert far.json()["close"] is False
+    assert state(client).json()["close"] is False
 
 
 def test_jev_answers_become_a_ruling() -> None:

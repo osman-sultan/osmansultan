@@ -49,6 +49,11 @@ class Ruling(BaseModel):
         )
     )
 
+    close: bool = Field(
+        default=False,
+        description="True if the question is not the solution, but is most of the way there.",
+    )
+
     found: list[int] = Field(
         default=[],
         description=(
@@ -126,12 +131,12 @@ class ClaudeHost:
 # questions; the reply is one typed answer each, never free text.
 
 JEV_URL = "https://api.typesafe.ai/v1/systemone"
-# How sure Jev must be that the question states the explanation.
-SOLVED_THRESHOLD = 0.7
-# A go that states most of the clues solves it on less: the player has the
-# story, and should not be held up over one detail they left out.
-NEARLY_THRESHOLD = 0.5
-MOST_CLUES = 0.75
+# How sure Jev must be that a go solves the puzzle. Set from answers people
+# would call right and wrong (scripts/judge_eval.py): the right ones score
+# 0.7 and up, the rest 0.45 and down.
+SOLVED_THRESHOLD = 0.6
+# Short of that, but near enough to tell the player they are close.
+CLOSE_THRESHOLD = 0.4
 # How sure Jev must be that the question confirms one key point.
 FOUND_THRESHOLD = 0.5
 
@@ -174,12 +179,22 @@ JEV_QUESTIONS = {
     "solved": {
         "type": "noul",
         "instructions": (
-            "Does `new_question` state the heart of `hidden_explanation`, so that "
-            "answering 'yes' would leave nothing important for the player to find out?"
+            "`new_question` is the player's attempt at the solution, in their own "
+            "words. Would a fair human host accept it as solving the puzzle? Accept "
+            "paraphrases, everyday or terse wording, and things that plainly imply the "
+            "solution (naming a symptom implies the condition behind it). Do not "
+            "require the explanation's own words, or every detail of it."
         ),
         "criteria": {
-            "true": "The question itself states the core of the explanation.",
-            "false": "Something essential in the explanation is still missing from it.",
+            "true": (
+                "The attempt gets the central idea of `hidden_explanation`: what was "
+                "going on, and why it answers the story."
+            ),
+            "false": (
+                "The attempt misses the central idea, or has only one piece of it: a "
+                "single fact, or only how things ended (such as the cause of death), "
+                "without the hidden circumstance that explains the story."
+            ),
         },
     },
 }
@@ -205,7 +220,8 @@ class JevHost:
         self._client = client
         self._model = model
 
-    def rule(self, puzzle: Puzzle, history: list[Turn], question: str) -> Ruling:
+    def answers(self, puzzle: Puzzle, question: str) -> dict:
+        """What Jev says to each question about this go, as it sends them."""
         # Each go is judged on its own. Shown the earlier ones, Jev holds
         # them against the player: the same right answer scores far lower
         # straight after a wrong one, so every retry made solving harder.
@@ -226,22 +242,32 @@ class JevHost:
         try:
             response = self._client.post(JEV_URL, json=body)
             response.raise_for_status()
-            answers = response.json()["answers"]
-            found = [
-                index
-                for index in range(len(puzzle.key_points))
-                if float(answers[f"point_{index}"]["noul"]) >= FOUND_THRESHOLD
-            ]
-            sure = float(answers["solved"]["noul"])
-            most = len(found) >= MOST_CLUES * len(puzzle.key_points)
-            return Ruling(
-                verdict=answers["verdict"]["choice"],
-                closeness=min(5.0, max(0.0, float(answers["closeness"]["score"]))),
-                solved=sure >= SOLVED_THRESHOLD or (sure >= NEARLY_THRESHOLD and most),
-                found=found,
-            )
+            return response.json()["answers"]
         except (httpx2.HTTPError, KeyError, TypeError, ValueError) as error:
             raise HostUnavailableError(str(error)) from error
+
+    def rule(self, puzzle: Puzzle, history: list[Turn], question: str) -> Ruling:
+        try:
+            return ruling_of(puzzle, self.answers(puzzle, question))
+        except (KeyError, TypeError, ValueError) as error:
+            raise HostUnavailableError(str(error)) from error
+
+
+def ruling_of(puzzle: Puzzle, answers: dict) -> Ruling:
+    """Jev's answers, read as the host's ruling."""
+    found = [
+        index
+        for index in range(len(puzzle.key_points))
+        if float(answers[f"point_{index}"]["noul"]) >= FOUND_THRESHOLD
+    ]
+    sure = float(answers["solved"]["noul"])
+    return Ruling(
+        verdict=answers["verdict"]["choice"],
+        closeness=min(5.0, max(0.0, float(answers["closeness"]["score"]))),
+        solved=sure >= SOLVED_THRESHOLD,
+        close=CLOSE_THRESHOLD <= sure < SOLVED_THRESHOLD,
+        found=found,
+    )
 
 
 @lru_cache

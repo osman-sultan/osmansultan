@@ -58,6 +58,8 @@ type Game = {
   explanation: string | null
   stats: Stats | null
   player: Profile
+  // The go just made came close to solving it.
+  close?: boolean
 }
 
 const QUESTION_MAX = 300
@@ -285,14 +287,11 @@ export function SideQuestGame({ api: base }: { api: string }) {
           ?.scrollIntoView({ behavior: "smooth", block: "start" })
       )
     }
-    if (intent === "solve" && !next.solved) {
-      const warmth = next.turns.at(-1)?.warmth ?? 0
-      setVerdict(
-        warmth >= 0.7
-          ? "Not quite. Close, but something is missing or off."
-          : "That is not it. Keep asking."
-      )
-    }
+    if (next.solved) return
+    // The host says when a go is nearly the answer, whichever button sent it.
+    if (next.close)
+      setVerdict("So close! Say a little more about what happened and why.")
+    else if (intent === "solve") setVerdict("That is not it. Keep asking.")
   }
 
   const ask = (event: React.SyntheticEvent) => {

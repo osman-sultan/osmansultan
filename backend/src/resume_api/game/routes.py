@@ -94,6 +94,13 @@ class GameView(BaseModel):
     explanation: str | None = Field(description="The full explanation. Only when complete.")
     stats: Stats | None = Field(description="How everyone did. Only when complete.")
     player: Profile
+    close: bool = Field(
+        default=False,
+        description=(
+            "The go just made did not solve the quest, but came close. Said once, "
+            "in answer to that go; it is not kept."
+        ),
+    )
 
 
 class AskRequest(BaseModel):
@@ -300,7 +307,9 @@ def ask(
         raise HTTPException(status.HTTP_409_CONFLICT, "You already completed this quest.") from None
     # What was just written, added to what was read: no need to read it back.
     game.turns.append(turn)
-    return _view(puzzle, player, game, games)
+    view = _view(puzzle, player, game, games)
+    view.close = ruling.close and not solved
+    return view
 
 
 @router.post(
