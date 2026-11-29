@@ -194,7 +194,9 @@ export function SideQuestGame({ api: base }: { api: string }) {
     const line = writing.current
     if (!line) return
     line.style.height = "auto"
-    line.style.height = `${line.scrollHeight}px`
+    // scrollHeight leaves out the border the field has on a phone.
+    const border = line.offsetHeight - line.clientHeight
+    line.style.height = `${line.scrollHeight + border}px`
   }, [question, loaded, verdict])
 
   const turns = useMemo<Turn[]>(
@@ -390,7 +392,12 @@ export function SideQuestGame({ api: base }: { api: string }) {
                       the next question is written. */}
                   <p
                     aria-live="polite"
-                    className="flex min-h-6 items-baseline gap-2 text-lg leading-6 md:hidden"
+                    // Nothing to say until there is an answer: the board
+                    // already says how to play.
+                    className={cn(
+                      "flex min-h-6 items-baseline gap-2 text-lg leading-6 md:hidden",
+                      !(error || verdict || latest) && "hidden"
+                    )}
                   >
                     {error || verdict ? (
                       <span className="text-[#b3261e]">{error ?? verdict}</span>
@@ -417,11 +424,7 @@ export function SideQuestGame({ api: base }: { api: string }) {
                           {latest.question}
                         </span>
                       </>
-                    ) : (
-                      <span className="text-foreground/45">
-                        Ask the host anything with a yes or no answer.
-                      </span>
-                    )}
+                    ) : null}
                   </p>
                   <label htmlFor="question" className="sr-only">
                     Your question
@@ -448,8 +451,8 @@ export function SideQuestGame({ api: base }: { api: string }) {
                     // Not on a touch screen: it would throw the keyboard up
                     // over the board before the mystery has been read.
                     autoFocus={!touch}
-                    placeholder="Ask a yes or no question…"
-                    className="min-w-0 resize-none overflow-hidden bg-transparent caret-[#1d3f8f] outline-none placeholder:text-foreground/40 read-only:opacity-60 max-md:max-h-24 max-md:rounded-md max-md:border max-md:border-foreground/25 max-md:bg-white/60 max-md:px-3 max-md:py-2 max-md:focus:border-foreground/60"
+                    placeholder="Type your question…"
+                    className="min-w-0 resize-none overflow-hidden bg-transparent caret-[#1d3f8f] outline-none placeholder:text-foreground/40 read-only:opacity-60 max-md:max-h-24 max-md:min-h-11 max-md:rounded-md max-md:border max-md:border-foreground/25 max-md:bg-white/60 max-md:px-3 max-md:py-2 max-md:focus:border-foreground/60"
                   />
                   {/* What can be done, said plainly: ask what is written, stake
                       it as the answer, or have a clue turned over. Two ruled
