@@ -136,10 +136,18 @@ class FakePuzzles:
         self.puzzles = {puzzle.id: puzzle for puzzle in PUZZLES}
         self.retired: set[int] = set()
         self.days: dict[date, int] = {}
+        # Front first: a day with no puzzle takes the first, which goes last.
+        self.queue = [puzzle.id for puzzle in PUZZLES]
+
+    def _waiting(self) -> list[int]:
+        return [puzzle_id for puzzle_id in self.queue if puzzle_id not in self.retired]
 
     def on(self, day: date) -> Puzzle:
         if day not in self.days:
-            self.days[day] = PUZZLES[(day - EPOCH).days % len(PUZZLES)].id
+            picked = self._waiting()[0]
+            self.days[day] = picked
+            self.queue.remove(picked)
+            self.queue.append(picked)
         return self.puzzles[self.days[day]]
 
     def number(self, day: date) -> int:
@@ -149,13 +157,13 @@ class FakePuzzles:
         return self.puzzles.get(puzzle_id)
 
     def upcoming(self, start: date, days: int) -> list[Upcoming]:
+        taken = set(self.days.values())
+        waiting = iter([puzzle_id for puzzle_id in self._waiting() if puzzle_id not in taken])
         ahead = []
         for offset in range(days):
             day = start + timedelta(days=offset)
             fixed = day in self.days
-            puzzle = self.puzzles[
-                self.days[day] if fixed else PUZZLES[(day - EPOCH).days % len(PUZZLES)].id
-            ]
+            puzzle = self.puzzles[self.days[day] if fixed else next(waiting)]
             ahead.append(
                 Upcoming(day=day, puzzle_id=puzzle.id, story=puzzle.story, scheduled=fixed)
             )
@@ -170,12 +178,15 @@ class FakePuzzles:
                 clues=puzzle.key_points,
                 retired=puzzle.id in self.retired,
                 source="lateval" if puzzle.id < len(PUZZLES) else "own",
+                position=self.queue.index(puzzle.id),
                 days=sorted(day for day, at in self.days.items() if at == puzzle.id),
                 plays=0,
                 solved=0,
                 mean_score=None,
             )
-            for puzzle in self.puzzles.values()
+            for puzzle in sorted(
+                self.puzzles.values(), key=lambda puzzle: self.queue.index(puzzle.id)
+            )
         ]
 
     def _write(self, puzzle_id: int, draft: PuzzleDraft) -> None:
@@ -190,7 +201,12 @@ class FakePuzzles:
     def create(self, draft: PuzzleDraft) -> int:
         puzzle_id = max(self.puzzles) + 1
         self._write(puzzle_id, draft)
+        self.queue.append(puzzle_id)
         return puzzle_id
+
+    def reorder(self, puzzle_ids: list[int]) -> None:
+        rest = [puzzle_id for puzzle_id in self.queue if puzzle_id not in puzzle_ids]
+        self.queue = [*puzzle_ids, *rest]
 
     def update(self, puzzle_id: int, draft: PuzzleDraft) -> bool:
         if puzzle_id not in self.puzzles:
@@ -201,6 +217,12 @@ class FakePuzzles:
     def schedule(self, day: date, puzzle_id: int) -> bool:
         if puzzle_id not in self.puzzles:
             return False
+        was = self.days.get(day)
+        if was is not None and was != puzzle_id:
+            self.queue.remove(was)
+            self.queue.insert(0, was)
+        self.queue.remove(puzzle_id)
+        self.queue.append(puzzle_id)
         self.days[day] = puzzle_id
         return True
 
@@ -783,8 +805,10 @@ def test_the_admin_sees_every_puzzle_with_its_history(
     records = admin.get("/game/admin/puzzles").json()
 
     assert len(records) == len(PUZZLES)
-    assert records[0] == {
+    # It ran today, so it is at the back of the queue now.
+    assert records[-1] == {
         "id": PUZZLE.id,
+        "position": len(PUZZLES) - 1,
         "story": PUZZLE.story,
         "explanation": PUZZLE.explanation,
         "clues": POINTS,
@@ -892,6 +916,40 @@ def test_an_edit_reaches_the_players(
     assert len(state(admin).json()["objectives"]) == len(DRAFT["clues"])
 
 
+def test_the_queue_is_the_order_the_days_run_in(
+    admin: TestClient, library: FakePuzzles, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert admin.get("/game/quest").json()["id"] == PUZZLE.id
+    chosen = [PUZZLES[40].id, PUZZLES[7].id]
+
+    assert admin.put("/game/admin/queue", json={"puzzle_ids": chosen}).status_code == 204
+
+    records = admin.get("/game/admin/puzzles").json()
+    assert [record["id"] for record in records[:3]] == [*chosen, PUZZLES[1].id]
+    for offset, expected in enumerate(chosen, start=1):
+        monkeypatch.setattr(routes, "today", lambda offset=offset: TODAY + timedelta(days=offset))
+        assert admin.get("/game/quest").json()["id"] == expected
+
+
+def test_only_the_admin_reorders_the_queue(client: TestClient, library: FakePuzzles) -> None:
+    before = list(library.queue)
+
+    assert client.put("/game/admin/queue", json={"puzzle_ids": [5, 4]}).status_code == 401
+    assert library.queue == before
+
+
+def test_replacing_todays_puzzle_puts_the_old_one_back_in_front(
+    admin: TestClient, library: FakePuzzles, games: FakeGames
+) -> None:
+    admin.get("/game/quest")
+
+    admin.put(f"/game/admin/schedule/{TODAY}", json={"puzzle_id": PUZZLES[9].id})
+
+    assert admin.get("/game/quest").json()["id"] == PUZZLES[9].id
+    assert library.queue[0] == PUZZLE.id
+    assert library.queue[-1] == PUZZLES[9].id
+
+
 def test_the_admin_sees_the_days_ahead(
     admin: TestClient, library: FakePuzzles, games: FakeGames
 ) -> None:
@@ -903,7 +961,8 @@ def test_the_admin_sees_the_days_ahead(
     assert [(day["day"], day["puzzle_id"], day["scheduled"]) for day in ahead] == [
         (TODAY.isoformat(), PUZZLE.id, True),
         (TOMORROW.isoformat(), PUZZLES[7].id, True),
-        ((TODAY + timedelta(days=2)).isoformat(), PUZZLES[2].id, False),
+        # The front of the queue, now that the first puzzle has run.
+        ((TODAY + timedelta(days=2)).isoformat(), PUZZLES[1].id, False),
     ]
     assert ahead[0]["story"] == PUZZLE.story
     assert client_error(admin.get("/game/admin/calendar", params={"days": 0}))

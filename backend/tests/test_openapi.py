@@ -31,6 +31,7 @@ def test_every_operation_is_named_and_described() -> None:
         "hint",
         "list_puzzles",
         "calendar",
+        "reorder",
         "create_puzzle",
         "update_puzzle",
         "schedule",
@@ -57,6 +58,7 @@ def test_admin_routes_declare_the_session_cookie_and_401() -> None:
     admin_only.add("restore_version")
     admin_only |= {
         "calendar",
+        "reorder",
         "list_puzzles",
         "create_puzzle",
         "update_puzzle",
