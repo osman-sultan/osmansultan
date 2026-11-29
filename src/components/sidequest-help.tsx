@@ -65,6 +65,7 @@ export function HowToPlay({
 
         <ol className="flex flex-col gap-3">
           <Step
+            number={1}
             title="Read the mystery"
             text="Something odd happened. Work out why."
           >
@@ -73,21 +74,44 @@ export function HowToPlay({
             </span>
           </Step>
           <Step
+            number={2}
             title="Ask yes or no questions"
-            text="Each answer also says how close you are, from cold to hot. A no can still be warm."
+            text="Each answer also says how close you are, from cold to hot."
+            below
           >
-            <span className="flex w-full flex-col font-hand text-[0.9375rem] leading-5 text-[#22262e]">
-              <span className="flex justify-between border-b border-[#c5d3e6]">
-                <b className="text-[#1f7a3d]">✓ Yes</b>
-                <span className="text-sky-700">cold 12%</span>
-              </span>
-              <span className="flex justify-between border-b border-[#c5d3e6]">
-                <b className="text-[#b3261e]">✗ No</b>
-                <span className="text-amber-600">warm 64%</span>
-              </span>
+            {/* Three columns, so the answers line up under each other. */}
+            <span className="grid w-full grid-cols-[minmax(0,1fr)_3.25rem_4.75rem] gap-x-2 font-hand text-[0.9375rem] leading-6 text-[#22262e]">
+              {(
+                [
+                  [
+                    "Was the soup too cold?",
+                    "✗ No",
+                    "text-[#b3261e]",
+                    "cold 12%",
+                    "text-sky-700",
+                  ],
+                  [
+                    "Was something wrong with him?",
+                    "✓ Yes",
+                    "text-[#1f7a3d]",
+                    "warm 64%",
+                    "text-amber-600",
+                  ],
+                ] as const
+              ).map(([question, answer, ink, band, heat]) => (
+                <span
+                  key={question}
+                  className="col-span-3 grid grid-cols-subgrid items-baseline border-b border-[#c5d3e6]"
+                >
+                  <span>{question}</span>
+                  <b className={ink}>{answer}</b>
+                  <span className={`text-right ${heat}`}>{band}</span>
+                </span>
+              ))}
             </span>
           </Step>
           <Step
+            number={3}
             title="Clues appear as you go"
             text="A question that hits on something true flips a sticky note."
           >
@@ -100,15 +124,25 @@ export function HowToPlay({
               </span>
             </span>
           </Step>
-          <Step title="Solve it" text="Write what happened and press Solve it.">
-            <span className="rounded-md border-2 border-[#b3261e] px-2.5 font-hand text-lg leading-6 text-[#b3261e]">
-              Solve it
+          <Step
+            number={4}
+            title="Solve it"
+            text="When you know, write what happened and press Solve it."
+            below
+          >
+            <span className="flex w-full flex-wrap items-center justify-between gap-x-3 gap-y-1 font-hand text-[#22262e]">
+              <span className="min-w-0 flex-1 basis-48 border-b border-[#c5d3e6] text-[0.9375rem] leading-6">
+                He could not taste it, so he knew he was ill.
+              </span>
+              <span className="rounded-md border-2 border-[#b3261e] px-2.5 text-lg leading-6 text-[#b3261e]">
+                Solve it
+              </span>
             </span>
           </Step>
         </ol>
 
         {/* What the game is inspired by, and where its puzzles come from. */}
-        <p className="border-t border-foreground/15 pt-4 text-xs text-muted-foreground">
+        <p className="pt-2 text-xs text-muted-foreground">
           Inspired by{" "}
           <a
             href="https://arxiv.org/abs/2308.10855"
@@ -136,16 +170,38 @@ export function HowToPlay({
   )
 }
 
-/** One step: a small picture of the real thing, then what to do. */
+/** One step: a small picture of the real thing, then what to do. A picture
+    too wide to sit beside the words goes below them. */
 function Step({
+  number,
   title,
   text,
+  below = false,
   children,
 }: {
+  number: number
   title: string
   text: string
+  below?: boolean
   children: React.ReactNode
 }) {
+  const words = (
+    <span className="flex min-w-0 flex-col gap-0.5">
+      <span className="font-medium">
+        {number}. {title}
+      </span>
+      <span className="text-muted-foreground">{text}</span>
+    </span>
+  )
+  if (below)
+    return (
+      <li className="flex flex-col gap-2">
+        {words}
+        <span aria-hidden="true" className="flex w-full">
+          {children}
+        </span>
+      </li>
+    )
   return (
     <li className="flex items-center gap-4">
       <span
@@ -154,10 +210,7 @@ function Step({
       >
         {children}
       </span>
-      <span className="flex min-w-0 flex-col gap-0.5">
-        <span className="font-medium">{title}</span>
-        <span className="text-muted-foreground">{text}</span>
-      </span>
+      {words}
     </li>
   )
 }
