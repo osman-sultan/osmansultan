@@ -113,6 +113,27 @@ def update_puzzle(puzzle_id: PuzzleId, draft: PuzzleDraft, puzzles: PuzzlesDep) 
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+class Order(BaseModel):
+    puzzle_ids: list[int] = Field(
+        min_length=1,
+        max_length=2000,
+        description="Puzzles to put at the front of the queue, in the order they should run.",
+    )
+
+
+@router.put(
+    "/queue",
+    summary="Reorder the queue",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def reorder(body: Order, puzzles: PuzzlesDep) -> Response:
+    """The queue is the order the days ahead run in: each day with no puzzle
+    yet takes the one at the front. The puzzles listed take the front, in
+    this order; any left out keep their order behind them."""
+    puzzles.reorder(list(dict.fromkeys(body.puzzle_ids)))
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.put(
     "/schedule/{day}",
     summary="Schedule a puzzle for a day",

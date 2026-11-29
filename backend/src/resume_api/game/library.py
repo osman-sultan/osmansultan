@@ -1,10 +1,13 @@
-"""The puzzles and the calendar, kept in Postgres.
+"""The puzzles, the queue and the calendar, kept in Postgres.
 
-`puzzles` holds every puzzle. `days` says which one runs on which day: a row
-for a day to come is a puzzle scheduled for it, and a day with no row gets
-one the first time anyone asks for it, picked from the puzzles that have
-waited longest. Once a day has its row it keeps it, so the day's quest can
-never change under the people playing it.
+`puzzles` holds every puzzle, and each has a place in the queue (`position`).
+`days` says which puzzle ran on which day. A day with no row gets one the
+first time anyone asks for it: the puzzle at the front of the queue, which
+then goes to the back. So the queue, read front to back, is the order the
+days ahead will run in, and reordering it is how the calendar is planned.
+
+Once a day has its row it keeps it, so the day's quest can never change
+under the people playing it.
 """
 
 import time
@@ -45,6 +48,7 @@ class PuzzleRecord(PuzzleDraft):
     """A puzzle with its history: when it ran, and how people did."""
 
     id: int
+    position: int = Field(description="Its place in the queue: lowest runs next.")
     source: str = Field(description="Where it came from: 'lateval' or 'own'.")
     days: list[date] = Field(description="The days it ran, or is scheduled to run.")
     plays: int = Field(description="Players who started it.")
@@ -89,9 +93,13 @@ class Puzzles(Protocol):
         """False if there is no such puzzle."""
         ...
 
+    def reorder(self, puzzle_ids: list[int]) -> None:
+        """Puts these puzzles at the front of the queue, in this order."""
+        ...
+
     def schedule(self, day: date, puzzle_id: int) -> bool:
-        """Puts the puzzle on the day, in place of any other. False if there
-        is no such puzzle."""
+        """Puts the puzzle on the day, in place of any other, which goes back
+        to the front of the queue. False if there is no such puzzle."""
         ...
 
     def unschedule(self, day: date) -> bool:
@@ -126,18 +134,18 @@ class PostgresPuzzles:
             return puzzle
 
         def work(connection: psycopg.Connection) -> tuple | None:
-            # One statement: if the day has no puzzle, pin the one that has
-            # waited longest (never used first, lowest id first); then read
-            # the day's puzzle, whichever way it came to have one.
+            # One statement: if the day has no puzzle, pin the one at the
+            # front of the queue and send it to the back; then read the day's
+            # puzzle, whichever way it came to have one.
             return connection.execute(
                 "with pick as ("
-                "  select p.id from puzzles p where not p.retired "
-                "  order by (select max(d.day) from days d where d.puzzle_id = p.id) nulls first, "
-                "           p.id "
-                "  limit 1"
+                "  select id from puzzles where not retired order by position, id limit 1"
                 "), pinned as ("
                 "  insert into days (day, puzzle_id) select %(day)s, id from pick "
                 "  on conflict (day) do nothing returning puzzle_id"
+                "), moved as ("
+                "  update puzzles set position = (select max(position) + 1 from puzzles) "
+                "  where id in (select puzzle_id from pinned)"
                 ") "
                 "select id, story, explanation, clues from puzzles where id = coalesce("
                 "  (select puzzle_id from days where day = %(day)s),"
@@ -173,11 +181,9 @@ class PostgresPuzzles:
                 "where d.day >= %s and d.day < %s::date + %s",
                 (start, start, days),
             ).fetchall()
-            # In the order unfixed days will take them (see `on`).
+            # The queue, front to back: what unfixed days will take (see `on`).
             waiting = connection.execute(
-                "select p.id, p.story from puzzles p where not p.retired "
-                "order by (select max(d.day) from days d where d.puzzle_id = p.id) nulls first, "
-                "         p.id limit %s",
+                "select id, story from puzzles where not retired order by position, id limit %s",
                 (days,),
             ).fetchall()
             return fixed, waiting
@@ -210,7 +216,7 @@ class PostgresPuzzles:
     def records(self) -> list[PuzzleRecord]:
         rows = self._db.run(
             lambda connection: connection.execute(
-                "select p.id, p.story, p.explanation, p.clues, p.retired, p.source, "
+                "select p.id, p.story, p.explanation, p.clues, p.retired, p.source, p.position, "
                 "       coalesce(d.days, '{}'), coalesce(s.plays, 0), coalesce(s.solved, 0), "
                 "       s.mean "
                 "from puzzles p "
@@ -219,7 +225,7 @@ class PostgresPuzzles:
                 "left join (select puzzle_id, count(*) as plays, count(score) as solved, "
                 "                  round(avg(score), 1)::float8 as mean "
                 "           from games group by puzzle_id) s on s.puzzle_id = p.id "
-                "order by p.id"
+                "order by p.position, p.id"
             ).fetchall()
         )
         return [
@@ -230,6 +236,7 @@ class PostgresPuzzles:
                 clues=clues,
                 retired=retired,
                 source=source,
+                position=position,
                 days=days,
                 plays=plays,
                 solved=solved,
@@ -242,6 +249,7 @@ class PostgresPuzzles:
                 clues,
                 retired,
                 source,
+                position,
                 days,
                 plays,
                 solved,
@@ -252,8 +260,10 @@ class PostgresPuzzles:
     def create(self, draft: PuzzleDraft) -> int:
         row = self._db.run(
             lambda connection: connection.execute(
-                "insert into puzzles (story, explanation, clues, retired, source) "
-                "values (%s, %s, %s, %s, 'own') returning id",
+                # A new puzzle joins the back of the queue.
+                "insert into puzzles (story, explanation, clues, retired, source, position) "
+                "values (%s, %s, %s, %s, 'own', "
+                "        (select coalesce(max(position), 0) + 1 from puzzles)) returning id",
                 (draft.story, draft.explanation, draft.clues, draft.retired),
             ).fetchone()
         )
@@ -272,13 +282,45 @@ class PostgresPuzzles:
         self._seen.clear()
         return row is not None
 
+    def reorder(self, puzzle_ids: list[int]) -> None:
+        def work(connection: psycopg.Connection) -> None:
+            # Two statements, the second the one that matters: everything
+            # shifts back to make room, then the listed puzzles take the
+            # front in the order given. Read together or not at all would
+            # be nicer; a queue briefly shifted is harmless.
+            connection.execute(
+                "update puzzles set position = "
+                "  position - (select min(position) from puzzles) + %s + 1 "
+                "where not id = any(%s)",
+                (len(puzzle_ids), puzzle_ids),
+            )
+            connection.execute(
+                "update puzzles p set position = listed.place "
+                "from unnest(%s::integer[]) with ordinality as listed(id, place) "
+                "where p.id = listed.id",
+                (puzzle_ids,),
+            )
+
+        self._db.run(work)
+
     def schedule(self, day: date, puzzle_id: int) -> bool:
         def work(connection: psycopg.Connection) -> bool:
             try:
+                # The puzzle the day had goes back to the front of the queue;
+                # the one taking the day goes to the back, as if picked.
                 connection.execute(
-                    "insert into days (day, puzzle_id) values (%s, %s) "
+                    "with was as ("
+                    "  select puzzle_id from days where day = %(day)s"
+                    "), front as ("
+                    "  update puzzles set position = (select min(position) - 1 from puzzles) "
+                    "  where id in (select puzzle_id from was) and id <> %(puzzle)s"
+                    "), back as ("
+                    "  update puzzles set position = (select max(position) + 1 from puzzles) "
+                    "  where id = %(puzzle)s"
+                    ") "
+                    "insert into days (day, puzzle_id) values (%(day)s, %(puzzle)s) "
                     "on conflict (day) do update set puzzle_id = excluded.puzzle_id",
-                    (day, puzzle_id),
+                    {"day": day, "puzzle": puzzle_id},
                 )
             except ForeignKeyViolation:
                 return False
@@ -319,9 +361,9 @@ def seed(connection: psycopg.Connection) -> int:
     puzzles = starting_puzzles()
     with connection.cursor() as cursor:
         cursor.executemany(
-            "insert into puzzles (id, story, explanation, clues, source) "
-            "values (%s, %s, %s, %s, 'lateval')",
-            [(p.id, p.story, p.explanation, p.key_points) for p in puzzles],
+            "insert into puzzles (id, story, explanation, clues, source, position) "
+            "values (%s, %s, %s, %s, 'lateval', %s)",
+            [(p.id, p.story, p.explanation, p.key_points, p.id) for p in puzzles],
         )
     # New puzzles take their numbers after these.
     connection.execute(

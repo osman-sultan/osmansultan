@@ -9,20 +9,33 @@ create table if not exists puzzles (
     clues text[] not null check (cardinality(clues) between 1 and 6),
     -- Where it came from: 'lateval' (the dataset the game began with) or 'own'.
     source text not null default 'own',
+    -- Its place in the queue: the lowest runs next (library.py).
+    position integer,
     -- Kept, with its history, but never picked for a day again.
     retired boolean not null default false,
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now()
 );
 
--- The calendar: which puzzle runs on which day (by the game's clock). A row
--- for a day to come is a puzzle scheduled for it. A day with no row gets one
--- the first time it is asked for, and keeps it (library.py).
+-- The calendar: which puzzle ran on which day (by the game's clock). A day
+-- with no row gets one the first time it is asked for, the puzzle at the
+-- front of the queue, and keeps it (library.py).
 create table if not exists days (
     day date primary key,
     puzzle_id integer not null references puzzles
 );
 create index if not exists days_puzzle on days (puzzle_id, day);
+
+-- Tables made before puzzles were queued: in the order they were numbered,
+-- with any that have already run at the back.
+alter table puzzles add column if not exists position integer;
+update puzzles p
+set position = p.id + case
+    when exists (select 1 from days d where d.puzzle_id = p.id) then 100000 else 0
+end
+where position is null;
+alter table puzzles alter column position set not null;
+create index if not exists puzzles_queue on puzzles (position, id) where not retired;
 
 -- One player's go at one quest. The server counts the questions and hints
 -- itself, so a result is what happened and not what a browser says happened.
