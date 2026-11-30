@@ -33,6 +33,8 @@ type Ruling = {
   band: Band | null
   found: number
   solved: boolean
+  // A question that was itself the answer.
+  answer?: boolean
 }
 type Turn = Ruling & { order: number }
 type Objective = { text: string | null; by: "question" | "hint" | null }
@@ -62,6 +64,8 @@ type Game = {
   player: Profile
   // The go just made came close to solving it.
   close?: boolean
+  // A question already asked is the answer; it only has to be said as one.
+  ready?: boolean
 }
 
 const QUESTION_MAX = 300
@@ -252,21 +256,32 @@ export function SideQuestGame({ api: base }: { api: string }) {
     }
   }
 
-  // A go at the host. Both kinds are sent the same way and either can solve
-  // the quest; what differs is what the player is told when it does not.
+  // The question they asked that turned out to be the answer, if any.
+  const answered = game.ready
+    ? (game.turns.findLast((turn) => turn.answer)?.question ?? null)
+    : null
+
+  // A go at the host. Asking puts a yes or no question and never ends the
+  // quest; solving says what happened, and is the only thing that does.
   const go = async (intent: "ask" | "solve") => {
-    const text = question.trim()
+    // With nothing written, Solve it hands in the question that was the
+    // answer, if there is one.
+    const text = question.trim() || (intent === "solve" ? (answered ?? "") : "")
     if (!text) {
       // Nothing written yet: show where to write.
       writing.current?.focus()
+      if (intent === "solve")
+        setVerdict("Write what happened first, then press Solve it.")
       return
     }
     if (busy || solved) return
     setVerdict(null)
-    const next = await move("ask", { question: text })
+    const next = await move("ask", { question: text, intent })
     if (!next) return
-    setQuestion("")
     const turn = next.turns.at(-1)
+    // A question that turned out to be the answer stays written, so it can
+    // be handed in as one.
+    setQuestion(turn?.answer ? text : "")
     track(intent === "solve" ? "solve_attempted" : "question_asked", {
       quest: quest.number,
       go: next.turns.length,
@@ -291,11 +306,26 @@ export function SideQuestGame({ api: base }: { api: string }) {
       )
     }
     if (next.solved) return
-    // The host says when a go is nearly the answer, whichever button sent it.
     if (next.close)
       setVerdict("So close! Say a little more about what happened and why.")
     else if (intent === "solve") setVerdict("That is not it. Keep asking.")
   }
+
+  // What the pad says under the writing line: the host's word on the last
+  // go, or, while it stands, that a question already asked is the answer.
+  const word: React.ReactNode =
+    verdict ??
+    (answered ? (
+      <>
+        You've got it! Press{" "}
+        {/* The button itself, small, so there is no doubt which one. */}
+        <span className="inline-block rounded-sm border-[1.5px] border-[#b3261e] px-1.5 leading-[1.35] whitespace-nowrap text-[#b3261e]">
+          Solve it
+        </span>{" "}
+        to finish.
+      </>
+    ) : null)
+  const cheer = !verdict && !!answered
 
   const ask = (event: React.SyntheticEvent) => {
     event.preventDefault()
@@ -322,6 +352,17 @@ export function SideQuestGame({ api: base }: { api: string }) {
           <div className="flex flex-col items-end gap-1 pb-0.5">
             <div className="flex items-center gap-3">
               <NextQuest at={quest.next_at} />
+              {/* Beside the help button, where it is seen without scrolling. */}
+              <Feedback
+                quest={quest.number}
+                onSend={(body) => {
+                  track("feedback_sent", {
+                    quest: quest.number,
+                    kind: body.kind,
+                  })
+                  return api<void>(base, "/game/feedback", body)
+                }}
+              />
               <Button
                 type="button"
                 variant="outline"
@@ -350,6 +391,7 @@ export function SideQuestGame({ api: base }: { api: string }) {
             quest={quest}
             objectives={objectives}
             solved={solved}
+            ready={!!answered}
             explanation={game.explanation}
           />
 
@@ -398,11 +440,17 @@ export function SideQuestGame({ api: base }: { api: string }) {
                     // already says how to play.
                     className={cn(
                       "flex min-h-6 items-baseline gap-2 text-lg leading-6 md:hidden",
-                      !(error || verdict || latest) && "hidden"
+                      !(error || word || latest) && "hidden"
                     )}
                   >
-                    {error || verdict ? (
-                      <span className="text-[#b3261e]">{error ?? verdict}</span>
+                    {error || word ? (
+                      <span
+                        className={
+                          cheer && !error ? "text-[#1f7a3d]" : "text-[#b3261e]"
+                        }
+                      >
+                        {error ?? word}
+                      </span>
                     ) : latest ? (
                       <>
                         <span
@@ -453,7 +501,11 @@ export function SideQuestGame({ api: base }: { api: string }) {
                     // Not on a touch screen: it would throw the keyboard up
                     // over the board before the mystery has been read.
                     autoFocus={!touch}
-                    placeholder="Type your question…"
+                    placeholder={
+                      answered
+                        ? 'Press "Solve it", or keep asking…'
+                        : "Type your question…"
+                    }
                     className="min-w-0 resize-none overflow-hidden bg-transparent caret-[#1d3f8f] outline-none placeholder:text-foreground/40 read-only:opacity-60 max-md:max-h-24 max-md:min-h-11 max-md:rounded-md max-md:border max-md:border-foreground/25 max-md:bg-white/60 max-md:px-3 max-md:py-2 max-md:focus:border-foreground/60"
                   />
                   {/* What can be done, said plainly: ask what is written, stake
@@ -479,7 +531,13 @@ export function SideQuestGame({ api: base }: { api: string }) {
                         type="button"
                         disabled={!!busy}
                         onClick={() => void go("solve")}
-                        className="flex h-9 items-center rounded-md border-2 border-[#b3261e] px-4 text-xl whitespace-nowrap text-[#b3261e] transition-colors hover:bg-[#b3261e] hover:text-background active:translate-y-px disabled:opacity-60 max-md:h-11 max-md:px-3.5"
+                        className={cn(
+                          "flex h-9 items-center rounded-md border-2 border-[#b3261e] px-4 text-xl whitespace-nowrap transition-colors active:translate-y-px disabled:opacity-60 max-md:h-11 max-md:px-3.5",
+                          // The one thing left to do, once they have it.
+                          answered
+                            ? "bg-[#b3261e] text-background shadow-[0_3px_0_rgb(0_0_0/0.25)] hover:bg-[#971f18]"
+                            : "text-[#b3261e] hover:bg-[#b3261e] hover:text-background"
+                        )}
                       >
                         Solve it
                       </button>
@@ -514,9 +572,15 @@ export function SideQuestGame({ api: base }: { api: string }) {
                   {error}
                 </p>
               )}
-              {verdict && !solved && (
-                <p role="status" className="text-[#b3261e] max-md:hidden">
-                  {verdict}
+              {word && !solved && (
+                <p
+                  role="status"
+                  className={cn(
+                    "max-md:hidden",
+                    cheer ? "text-[#1f7a3d]" : "text-[#b3261e]"
+                  )}
+                >
+                  {word}
                 </p>
               )}
               {turns.length === 0 && !solved && (
@@ -593,15 +657,6 @@ export function SideQuestGame({ api: base }: { api: string }) {
             </div>
           </section>
         </div>
-        <p className="max-md:text-center">
-          <Feedback
-            quest={quest.number}
-            onSend={(body) => {
-              track("feedback_sent", { quest: quest.number, kind: body.kind })
-              return api<void>(base, "/game/feedback", body)
-            }}
-          />
-        </p>
       </div>
     </MotionConfig>
   )
@@ -611,8 +666,14 @@ type Point = { x: number; y: number }
 
 /** The goal, as written on the board: how the quest is solved, and how far
     along it is. */
-function goal(uncovered: number, clues: number, solved: boolean) {
+function goal(
+  uncovered: number,
+  clues: number,
+  solved: boolean,
+  ready: boolean
+) {
   if (solved) return "Solved"
+  if (ready) return 'You\'ve got it! Press "Solve it".'
   if (uncovered === clues) return "Every clue found. Now solve it."
   if (uncovered > 0) return `${uncovered} of ${clues} clues found`
   return "Ask yes or no questions, then solve it"
@@ -631,11 +692,14 @@ function Board({
   quest,
   objectives,
   solved,
+  ready,
   explanation,
 }: {
   quest: Quest
   objectives: Objective[]
   solved: boolean
+  // A question already asked is the answer; it only has to be handed in.
+  ready: boolean
   explanation: string | null
 }) {
   const board = useRef<HTMLElement>(null)
@@ -765,7 +829,7 @@ function Board({
         </ul>
         {/* A strip of masking tape, written on: what the notes are. Under them, clear of the yarn. */}
         <p className="-mt-3 -rotate-1 bg-[#efe6c6]/90 px-4 py-1 font-hand text-xl leading-none text-[#22262e] shadow-[0_2px_3px_rgb(0_0_0/0.3)]">
-          {goal(uncovered, objectives.length, solved)}
+          {goal(uncovered, objectives.length, solved, ready)}
         </p>
       </div>
     </section>

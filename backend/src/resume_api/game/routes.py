@@ -28,7 +28,7 @@ from resume_api.game.feedback import (
     get_mailer,
     get_reports,
 )
-from resume_api.game.host import Host, HostUnavailableError, Turn, Verdict, get_host
+from resume_api.game.host import Host, HostUnavailableError, Ruling, Turn, Verdict, get_host
 from resume_api.game.library import Puzzles, get_puzzles
 from resume_api.game.puzzles import CLOCK, Puzzle
 from resume_api.game.store import (
@@ -91,6 +91,10 @@ class TurnView(BaseModel):
     band: Band | None
     found: int = Field(description="How many clues this uncovered.")
     solved: bool
+    answer: bool = Field(
+        default=False,
+        description="A question that is itself the answer. Asked, so it did not solve.",
+    )
 
 
 class GameView(BaseModel):
@@ -110,11 +114,26 @@ class GameView(BaseModel):
             "in answer to that go; it is not kept."
         ),
     )
+    ready: bool = Field(
+        default=False,
+        description=(
+            "A question the player asked is itself the answer, and the quest is "
+            "not solved yet: saying it as the solution will solve it."
+        ),
+    )
 
 
 class AskRequest(BaseModel):
     puzzle_id: int
     question: str = Field(min_length=1, max_length=300)
+    intent: Literal["ask", "solve"] = Field(
+        default="solve",
+        description=(
+            "'ask' puts a yes-or-no question, which never ends the quest. 'solve' "
+            "says what happened, which is the only way to end it. A page from "
+            "before there was a choice sends neither, and may solve with any go."
+        ),
+    )
 
 
 class HintRequest(BaseModel):
@@ -198,6 +217,7 @@ def _view(puzzle: Puzzle, player: UUID, game: Game, games: Games) -> GameView:
                 band=None if turn.warmth is None else _band(turn.warmth),
                 found=len(turn.found),
                 solved=turn.solved,
+                answer=turn.answer,
             )
             for turn in game.turns
         ],
@@ -207,6 +227,7 @@ def _view(puzzle: Puzzle, player: UUID, game: Game, games: Games) -> GameView:
         explanation=puzzle.explanation if game.solved else None,
         stats=games.stats(puzzle.id, player) if game.solved else None,
         player=games.profile(player, today()),
+        ready=not game.solved and any(turn.answer for turn in game.turns),
     )
 
 
@@ -285,11 +306,11 @@ def ask(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> GameView:
     """One go at the host: a yes-or-no question, or a statement of what
-    happened. The player never has to say which.
+    happened.
 
-    A question uncovers the clues it confirms, and finding them one at a
-    time never ends the quest, however many are found. The quest is solved
-    by a single go that puts it together: one that states the heart of the
+    A question uncovers the clues it confirms and never ends the quest,
+    however many it finds and even if it is the answer. The quest is solved
+    by saying what happened: one statement that has the heart of the
     explanation, or every clue there is."""
     puzzle = _open(body.puzzle_id, puzzles)
     game = games.load(puzzle.id, player)
@@ -301,15 +322,21 @@ def ask(
     _within_budget(games, settings)
 
     question = body.question.strip()
-    history = [Turn(question=turn.question, verdict=turn.verdict) for turn in game.turns]
-    ruling = host.rule(puzzle, history, question)
-
     everything = set(range(len(puzzle.key_points)))
     known = game.found | set(game.hinted)
+    if body.intent == "solve" and any(
+        turn.answer and turn.question.casefold() == question.casefold() for turn in game.turns
+    ):
+        # Already ruled the answer when it was asked: no second opinion.
+        ruling = Ruling(verdict="yes", closeness=5, solved=True)
+    else:
+        history = [Turn(question=turn.question, verdict=turn.verdict) for turn in game.turns]
+        ruling = host.rule(puzzle, history, question)
     stated = set(ruling.found) & everything
     # Whatever the verdict: a statement of what happened is not a yes-or-no
     # question, and the host may well call it one that cannot be answered.
-    solved = ruling.solved or stated == everything
+    answer = ruling.solved or stated == everything
+    solved = answer and body.intent == "solve"
     # Only a yes uncovers anything: a no or a shrug confirms nothing.
     uncovered = stated if ruling.verdict == "yes" else set()
     if solved:
@@ -323,7 +350,9 @@ def ask(
             solved=True,
         )
     elif ruling.verdict == "irrelevant":
-        turn = StoredTurn(question=question, verdict="irrelevant", warmth=None, solved=False)
+        turn = StoredTurn(
+            question=question, verdict="irrelevant", warmth=None, solved=False, answer=answer
+        )
     else:
         turn = StoredTurn(
             question=question,
@@ -331,6 +360,7 @@ def ask(
             warmth=round(ruling.closeness / 5, 2),
             found=sorted(uncovered - known),
             solved=False,
+            answer=answer,
         )
     try:
         games.add_turn(puzzle.id, player, turn)
@@ -339,7 +369,7 @@ def ask(
     # What was just written, added to what was read: no need to read it back.
     game.turns.append(turn)
     view = _view(puzzle, player, game, games)
-    view.close = ruling.close and not solved
+    view.close = ruling.close and not solved and not answer
     return view
 
 

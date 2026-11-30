@@ -99,3 +99,7 @@ create table if not exists feedback (
     agent text not null default ''
 );
 create index if not exists feedback_recent on feedback (created_at);
+
+-- A question that was itself the answer (routes.py): asked, so it did not
+-- solve, but remembered, so saying it as the solution needs no second ruling.
+alter table turns add column if not exists answer boolean not null default false;

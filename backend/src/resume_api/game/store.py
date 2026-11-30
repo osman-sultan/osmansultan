@@ -36,6 +36,8 @@ class StoredTurn(BaseModel):
     warmth: float | None
     found: list[int] = []
     solved: bool
+    # A question that was itself the answer: asked, so it did not solve.
+    answer: bool = False
 
 
 class Game(BaseModel):
@@ -200,7 +202,7 @@ class PostgresGames:
             # One round trip: the hints, then each turn. A game with hints
             # but no questions yet still comes back, as a row with no turn.
             rows = connection.execute(
-                "select g.hinted, t.question, t.verdict, t.warmth, t.found, t.solved "
+                "select g.hinted, t.question, t.verdict, t.warmth, t.found, t.solved, t.answer "
                 "from games g left join turns t using (puzzle_id, player_id) "
                 "where g.puzzle_id = %s and g.player_id = %s order by t.n",
                 (puzzle_id, player_id),
@@ -213,8 +215,9 @@ class PostgresGames:
                         warmth=warmth,
                         found=found,
                         solved=solved,
+                        answer=answer,
                     )
-                    for _, question, verdict, warmth, found, solved in rows
+                    for _, question, verdict, warmth, found, solved, answer in rows
                     if question is not None
                 ],
                 hinted=rows[0][0] if rows else [],
@@ -231,6 +234,7 @@ class PostgresGames:
             "warmth": turn.warmth,
             "found": turn.found,
             "solved": turn.solved,
+            "answer": turn.answer,
         }
 
         def work(connection: psycopg.Connection) -> tuple[int, int] | None:
@@ -249,9 +253,9 @@ class PostgresGames:
                 "  returning questions, cardinality(hinted) as hints"
                 ") "
                 "insert into turns "
-                "(puzzle_id, player_id, n, question, verdict, warmth, found, solved) "
+                "(puzzle_id, player_id, n, question, verdict, warmth, found, solved, answer) "
                 "select %(puzzle)s, %(player)s, game.questions, %(question)s, %(verdict)s, "
-                "       %(warmth)s, %(found)s::integer[], %(solved)s "
+                "       %(warmth)s, %(found)s::integer[], %(solved)s, %(answer)s "
                 "from game returning n, (select hints from game)",
                 values,
             ).fetchone()
