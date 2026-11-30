@@ -324,6 +324,7 @@ def test_a_game_starts_with_every_objective_hidden(client: TestClient, games: Fa
         "stats": None,
         "player": {"cleared": 0, "xp": 0, "level": 1, "streak": 0},
         "close": False,
+        "ready": False,
     }
 
 
@@ -357,6 +358,7 @@ def test_a_yes_or_no_comes_with_warmth(
             "band": "warm",
             "found": 0,
             "solved": False,
+            "answer": False,
         }
     ]
     assert body["solved"] is False
@@ -467,6 +469,7 @@ def test_stating_the_explanation_solves_it_and_uncovers_the_rest(
         "band": "hot",
         "found": len(POINTS),
         "solved": True,
+        "answer": False,
     }
     assert body["explanation"] == PUZZLE.explanation
     assert texts(body) == POINTS
@@ -497,6 +500,7 @@ def test_a_go_that_falls_short_keeps_what_it_got_right(
             "band": "warm",
             "found": 1,
             "solved": False,
+            "answer": False,
         }
     ]
     assert body["objectives"][1] == {"text": POINTS[1], "by": "question"}
@@ -1060,6 +1064,55 @@ def test_jev_calls_it_solved_when_sure_and_close_when_nearly(
     ruling = host.rule(PUZZLE, [], "What happened.")
 
     assert (ruling.solved, ruling.close) == (solved, close)
+
+
+def test_a_question_never_solves_even_when_it_is_the_answer(
+    client: TestClient, host: FakeHost, games: FakeGames
+) -> None:
+    host.ruling = Ruling(verdict="yes", closeness=5, solved=True, found=[0])
+    body = {"puzzle_id": PUZZLE.id, "question": "Was the audience deaf, waving to applaud?"}
+
+    asked = client.post("/game/ask", json=body | {"intent": "ask"}, headers=player()).json()
+
+    assert asked["solved"] is False
+    assert asked["explanation"] is None
+    # Told that this is it, and given the clue the question confirmed.
+    assert (asked["ready"], asked["close"]) == (True, False)
+    assert asked["turns"][-1]["verdict"] == "yes"
+    assert asked["turns"][-1]["solved"] is False
+    assert asked["objectives"][0]["text"] == POINTS[0]
+
+    assert asked["turns"][-1]["answer"] is True
+    # It lasts: a reload still says so.
+    assert state(client).json()["ready"] is True
+
+    # Said as the solution, it is taken at once, with no second ruling.
+    host.ruling = NO
+    asked_of_host = len(host.calls)
+    said = client.post(
+        "/game/ask",
+        json=body | {"intent": "solve", "question": "  " + body["question"].upper()},
+        headers=player(),
+    ).json()
+
+    assert said["solved"] is True
+    assert said["ready"] is False
+    assert len(said["turns"]) == 2
+    assert len(host.calls) == asked_of_host
+
+
+def test_a_question_that_states_every_clue_does_not_solve_either(
+    client: TestClient, host: FakeHost, games: FakeGames
+) -> None:
+    host.ruling = Ruling(verdict="yes", closeness=4, solved=False, found=list(range(len(POINTS))))
+
+    asked = client.post(
+        "/game/ask",
+        json={"puzzle_id": PUZZLE.id, "question": "All of it?", "intent": "ask"},
+        headers=player(),
+    ).json()
+
+    assert (asked["solved"], asked["ready"]) == (False, True)
 
 
 def test_a_go_that_comes_close_is_told_so_once(

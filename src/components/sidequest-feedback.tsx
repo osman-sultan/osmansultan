@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { ChatCircleDotsIcon } from "@phosphor-icons/react"
 import { useForm } from "@tanstack/react-form"
 import * as z from "zod"
 
@@ -62,7 +63,7 @@ const INPUT =
   "border-[#22262e]/30 bg-white/60 text-sm text-[#22262e] placeholder:text-[#22262e]/40 focus-visible:border-[#22262e]/70 focus-visible:ring-[#22262e]/15 md:text-sm dark:bg-white/60"
 
 /** A bug report or a thought about the game, sent to whoever runs it. The
-    link that opens it, and the sheet of paper it is written on. */
+    button that opens it, and the sheet of paper it is written on. */
 export function Feedback({
   quest,
   onSend,
@@ -102,18 +103,22 @@ export function Feedback({
 
   return (
     <>
-      <button
+      <Button
         type="button"
+        variant="outline"
+        size="sm"
         onClick={() => {
           setSent(false)
           setFailure(null)
           form.reset()
           setOpen(true)
         }}
-        className="rounded-sm text-xs font-medium text-muted-foreground underline underline-offset-4 transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-link"
+        title="Report a bug or send feedback"
+        className="gap-1.5 rounded-full border-foreground/30 bg-transparent px-3 max-md:h-9"
       >
-        Report a bug or send feedback
-      </button>
+        <ChatCircleDotsIcon aria-hidden="true" className="size-4" />
+        Feedback
+      </Button>
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
