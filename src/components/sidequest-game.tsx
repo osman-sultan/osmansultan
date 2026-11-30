@@ -7,6 +7,8 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
+import { FireIcon } from "@phosphor-icons/react"
+
 import { Feedback } from "@/components/sidequest-feedback"
 import { HowToPlay } from "@/components/sidequest-help"
 import { SideQuestSkeleton } from "@/components/sidequest-skeleton"
@@ -344,9 +346,12 @@ export function SideQuestGame({ api: base }: { api: string }) {
         <HowToPlay open={help} onClose={() => setHelp(false)} />
         <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
           <div className="flex flex-col gap-1.5">
-            <h1 className="font-quest text-2xl leading-none font-medium tracking-[-0.02em] md:text-[1.875rem]">
-              SideQuest
-            </h1>
+            <div className="flex items-center gap-2.5">
+              <h1 className="font-quest text-2xl leading-none font-medium tracking-[-0.02em] md:text-[1.875rem]">
+                SideQuest
+              </h1>
+              {player.streak > 0 && <Streak days={player.streak} />}
+            </div>
             <p className={LABEL}>A new lateral thinking mystery every day</p>
           </div>
           <div className="flex flex-col items-end gap-1 pb-0.5">
@@ -378,11 +383,6 @@ export function SideQuestGame({ api: base }: { api: string }) {
                 ?
               </Button>
             </div>
-            {player.streak > 0 && (
-              <p className={cn("tabular-nums", LABEL)}>
-                {plural(player.streak, "day")} in a row
-              </p>
-            )}
           </div>
         </header>
 
@@ -663,6 +663,32 @@ export function SideQuestGame({ api: base }: { api: string }) {
 }
 
 type Point = { x: number; y: number }
+
+/** Days solved in a row: a small flame beside the name. It lands with a
+    bounce whenever the count changes, which is the moment a quest is solved. */
+function Streak({ days }: { days: number }) {
+  const label = `${plural(days, "day")} in a row`
+  return (
+    <motion.span
+      // A new count is a new badge, so it makes its entrance again.
+      key={days}
+      role="img"
+      aria-label={label}
+      title={label}
+      className="flex h-6 items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 pr-2 pl-1.5 text-xs leading-none font-semibold text-amber-700 tabular-nums dark:text-amber-300"
+      initial={{ scale: 0.5, opacity: 0 }}
+      animate={{ scale: 1, opacity: 1 }}
+      transition={{ type: "spring", stiffness: 420, damping: 14 }}
+    >
+      <FireIcon
+        weight="fill"
+        aria-hidden="true"
+        className="size-3.5 text-amber-500"
+      />
+      {days}
+    </motion.span>
+  )
+}
 
 /** The goal, as written on the board: how the quest is solved, and how far
     along it is. */
