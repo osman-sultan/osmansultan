@@ -27,7 +27,7 @@ jobs:
       # Serves dist/ locally and audits each page 3 times; thresholds live in
       # lighthouserc.json. Reports are uploaded to Lighthouse's temporary
       # public storage and linked from the step log.
-      - uses: treosh/lighthouse-ci-action@v12
+      - uses: treosh/lighthouse-ci-action@v13
         with:
           configPath: ./lighthouserc.json
           uploadArtifacts: true
